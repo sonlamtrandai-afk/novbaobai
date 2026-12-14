@@ -106,6 +106,13 @@ const CONFIG = {
   .input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
   textarea.input{min-height:82px;resize:vertical;line-height:1.5}
   .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .xg{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
+  .xg-h{display:flex;gap:8px;align-items:center} .xg-h select{flex:1}
+  .xs{padding:7px 2px;border-bottom:1px solid var(--line-soft)} .xs:last-child{border-bottom:0}
+  .xs label{display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px}
+  .xs .xabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0 26px} .xs .xabs label{font-weight:500;font-size:12.5px;background:#FFF4EC;border-radius:8px;padding:3px 8px}
+  .xs input.input{margin:6px 0 0 26px;width:calc(100% - 26px)}
+  .xflags{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-size:14px} .xflags label{display:flex;gap:6px;align-items:center}
   .btn{border:0;border-radius:10px;padding:10px 16px;font-weight:600;font-size:14px;transition:.15s;display:inline-flex;align-items:center;justify-content:center;gap:7px}
   .btn-primary{background:linear-gradient(140deg,#E8512F,#CF3C1F);color:#fff;box-shadow:0 3px 10px rgba(200,56,28,.22)}
   .btn-primary:hover{background:linear-gradient(140deg,#D9461F,#BB3417)}
@@ -310,9 +317,11 @@ const CONFIG = {
           <div class="chips" id="taChips"></div>
           <label class="fld">Mã trợ giảng <span class="req">*</span></label>
           <input class="input" type="password" id="taKey" placeholder="Mã riêng anh đưa — nhập 1 lần, máy tự nhớ" autocomplete="off">
-          <label class="fld">Lớp <span class="req">*</span></label>
+          <label class="fld">Loại buổi</label>
+          <div class="chips" id="typeChips"></div>
+          <div id="clsWrap"><label class="fld">Lớp <span class="req">*</span></label>
           <select class="input" id="cls"></select>
-          <input class="input" id="clsOther" placeholder="Gõ tên lớp…" style="margin-top:8px;display:none">
+          <input class="input" id="clsOther" placeholder="Gõ tên lớp…" style="margin-top:8px;display:none"></div>
           <label class="fld">Ngày dạy</label><input class="input" type="date" id="date">
           <div class="row2">
             <div><label class="fld">Bắt đầu</label><input class="input" type="time" id="tStart"></div>
@@ -321,7 +330,19 @@ const CONFIG = {
         </div>
       </div>
 
-      <div class="panel">
+      <div class="panel" id="xPanel" style="display:none">
+        <div class="panel-head"><span class="n">2</span>Học sinh tham gia<span class="aside" id="xCount"></span></div>
+        <div class="panel-body">
+          <label class="fld">Buổi đã lên lịch <span style="font-weight:500">(nếu anh đã xếp trên lịch)</span></label>
+          <select class="input" id="xEv"><option value="">— Chưa có lịch / buổi mới —</option></select>
+          <div class="sub" style="margin-top:10px">Chọn <b>lớp gốc</b> → tick học sinh. Có học sinh lớp khác thì bấm <b>+ Thêm lớp</b>.</div>
+          <div id="xGroups"></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="xAddCls">+ Thêm lớp</button>
+          <div class="xflags"><label><input type="checkbox" id="xPay" checked> Tính công buổi này</label><label><input type="checkbox" id="xFee"> Có thu phí</label></div>
+        </div>
+      </div>
+
+      <div class="panel" id="attPanel">
         <div class="panel-head"><span class="n">2</span>Điểm danh<span class="aside" id="attCount"></span></div>
         <div id="stuList"></div>
         <div class="att-sum" id="attStat" style="display:none"></div>
@@ -336,8 +357,8 @@ const CONFIG = {
         <div class="panel-body">
           <label class="fld">Đã dạy những gì <span class="req">*</span></label>
           <textarea class="input" id="taught" placeholder="VD: Ôn từ vựng Unit 3, làm Part 2 câu 7–18, chữa bài tập về nhà…"></textarea>
-          <label class="fld">Kịp tiến độ không?</label>
-          <div class="chips" id="paceChips"></div>
+          <div id="paceWrap"><label class="fld">Kịp tiến độ không?</label>
+          <div class="chips" id="paceChips"></div></div>
           <label class="fld">Bài tập về nhà <span style="font-weight:500">(mỗi dòng 1 bài)</span></label>
           <textarea class="input" id="homework" placeholder="- Làm SCORM Part 2 Test 3 trên Moodle&#10;- Học 20 từ Unit 3"></textarea>
           <div class="hw-tools">
@@ -354,7 +375,7 @@ const CONFIG = {
         <div class="panel-body">
           <label class="fld">Không khí lớp</label>
           <div class="moods" id="moods"></div>
-          <label class="fld">Ghi chú cho anh</label>
+          <label class="fld" id="notesLbl">Ghi chú cho anh</label>
           <textarea class="input" id="notes" placeholder="HV cần chú ý, vấn đề cần anh hỗ trợ… VD: Minh chưa làm BTVN 2 buổi; máy chiếu lỗi; phụ huynh hỏi lịch học bù"></textarea>
         </div>
       </div>
@@ -429,7 +450,7 @@ function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("sho
 const initials = s => String(s||"?").trim().split(/\s+/).slice(-2).map(w=>w[0]).join("").toUpperCase();
 const COLORS = ["#E8512F","#15904D","#2C6FB7","#C4790F","#7A4BC2","#0F7C80","#C8364A","#5B6472"];
 const colorOf = s => { let h=0; for(const c of String(s)) h=(h*31+c.charCodeAt(0))>>>0; return COLORS[h%COLORS.length]; };
-const fmtD = s => { if(!s) return ""; const [y,m,d] = String(s).slice(0,10).split("-"); return `${d}/${m}/${y}`; };
+const fmtD = s => { if(!s) return ""; const [y,m,d] = String(s).slice(0,10).split("-"); const k=String(s).match(/#([\w-]+)$/); return `${d}/${m}/${y}`+(k?(/^\d+$/.test(k[1])?` (buổi ${k[1]})`:" (ca khác trong ngày)"):""); };
 const WD = ["CN","T2","T3","T4","T5","T6","T7"];
 const wdOf = s => { const d=new Date(String(s).slice(0,10)+"T00:00"); return isNaN(d)?"":WD[d.getDay()]; };
 const list = s => String(s||"").split(",").map(x=>x.trim()).filter(Boolean);
@@ -453,12 +474,17 @@ $("taKey").value = store.get("taKey", "");
 let _kT; $("taKey").oninput = e => { store.set("taKey", e.target.value.trim()); clearTimeout(_kT); _kT=setTimeout(loadRoster, 600); };
 // Danh sách HV từ Sổ Lớp của anh (chỉ tải được khi đúng mã trợ giảng)
 let ROSTER = store.get("roster", {});
+let ROSTER_ABS = store.get("rabs", {}), ROSTER_EV = store.get("rev", []);
+// GĐ4.1: mã lớp + mã học sinh ổn định từ Sổ Lớp (song song với tên) → anh duyệt không khớp nhầm HS trùng tên
+let ROSTER_IDS = store.get("rids", {}), ROSTER_CID = store.get("rcid", {}), ROSTER_ABSID = store.get("rabsid", {});
 async function loadRoster(){
   if(!CONFIG.SHEET_URL || !ta || !$("taKey").value.trim()) return;
   try{
     const r=await fetch(CONFIG.SHEET_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"students",ta,taKey:$("taKey").value.trim()})});
     const j=await r.json(); if(!j.ok) return;
-    ROSTER=j.students||{}; store.set("roster",ROSTER); loadStudents();
+    ROSTER=j.students||{}; store.set("roster",ROSTER); ROSTER_ABS=j.abs||{}; store.set("rabs",ROSTER_ABS); ROSTER_EV=j.events||[]; store.set("rev",ROSTER_EV);
+    ROSTER_IDS=j.ids||{}; store.set("rids",ROSTER_IDS); ROSTER_CID=j.cids||{}; store.set("rcid",ROSTER_CID); ROSTER_ABSID=j.absId||{}; store.set("rabsid",ROSTER_ABSID);
+    loadStudents(); renderX();
   }catch(e){}
 }
 
@@ -546,6 +572,15 @@ function renderMoods(){
 }
 
 function collect(){
+  if(ltype!=="class"){
+    const gs=XG.filter(g=>g.lop && g.students.length); const names=[].concat(...gs.map(g=>g.students.map(s=>s.name)));
+    return { timestamp:new Date().toISOString(), ta, lop:gs.map(g=>g.lop).join(" + "), ngay:$("date").value, buoi:"",
+      gio:[$("tStart").value,$("tEnd").value].filter(Boolean).join("–"), siSo:names.length, coMat:names.length, tre:"", vang:"", phep:"",
+      noiDung:$("taught").value.trim(), tienDo:"", btvn:$("homework").value.trim(), khongKhi:mood+"/5 "+MOODS[mood-1], hocVien:"", vanDe:$("notes").value.trim(),
+      dsHV:names.join(", "), loai:ltype,
+      chiTiet:JSON.stringify({v:1, type:ltype, start:$("tStart").value, end:$("tEnd").value, evId:$("xEv").value, pay:$("xPay").checked, fee:$("xFee").checked,
+        groups:gs.map(g=>({lop:g.lop, cid:g.cid||ROSTER_CID[g.lop]||"", students:g.students.map(s=>({name:s.name, sid:s.sid||"", abs:s.abs||[], note:(s.note||"").trim()}))}))}) };
+  }
   const by = k => students.filter(s=>s.st===k).map(s=>s.name);
   return {
     timestamp: new Date().toISOString(),
@@ -556,16 +591,26 @@ function collect(){
     noiDung: $("taught").value.trim(), tienDo: pace, btvn: $("homework").value.trim(),
     khongKhi: mood + "/5 " + MOODS[mood-1],
     hocVien: "", vanDe: $("notes").value.trim(),
-    dsHV: students.map(s=>s.name).join(", ")
+    dsHV: students.map(s=>s.name).join(", "), loai:"class", chiTiet:""
   };
 }
 function validate(d){
   if(!d.ta){ toast("Chọn tên trợ giảng nha"); return false; }
+  if(ltype!=="class"){
+    if(!d.dsHV){ toast("Chọn lớp gốc rồi tick học sinh tham gia nha"); return false; }
+    if(!$("tStart").value || !$("tEnd").value || $("tEnd").value<=$("tStart").value){ toast("Nhập giờ bắt đầu và kết thúc buổi kèm nha"); return false; }
+  }
   if(!d.lop){ toast("Chưa chọn lớp"); return false; }
   if(!d.noiDung){ toast("Ghi nội dung đã dạy nha"); $("taught").focus(); return false; }
   return true;
 }
 function toText(d){
+  if(d.loai && d.loai!=="class"){
+    const x=JSON.parse(d.chiTiet||"{}"); const L=[`📚 ${TYPE_LBL[d.loai]||"Buổi phát sinh"} – ${fmtD(d.ngay)}${d.gio?" · "+d.gio:""}`, `👤 ${d.ta}${x.pay?"":" · không tính công"}${x.fee?" · có thu phí":""}`];
+    (x.groups||[]).forEach(g=>L.push(`• ${g.lop}: `+g.students.map(s=>s.name+(s.abs&&s.abs.length?" (bù "+s.abs.map(fmtD).join(", ")+")":"")+(s.note?" — "+s.note:"")).join("; ")));
+    L.push("", "📝 Nội dung: "+d.noiDung); if(d.btvn) L.push("🏠 BTVN: "+d.btvn); if(d.vanDe) L.push("💬 Nhận xét chung: "+d.vanDe);
+    return L.join("\n");
+  }
   const L=[`📚 BÁO BÀI – ${d.lop}`, `👤 ${d.ta} · 📅 ${fmtD(d.ngay)}${d.gio?" · "+d.gio:""}`];
   if(d.siSo) L.push(`✅ Có mặt ${d.coMat}/${d.siSo}${d.vang?" · Vắng: "+d.vang:""}${d.phep?" · Có phép: "+d.phep:""}${d.tre?" · Trễ: "+d.tre:""}`);
   L.push("", "📝 Đã dạy: "+d.noiDung, "⏱ "+d.tienDo);
@@ -667,6 +712,7 @@ $("sendBtn").onclick = async ()=>{
     store.set("lastDate_"+d.lop, d.ngay);
     toast("Đã gửi ✔ (cũng đã copy để dán Zalo)");
     ["taught","homework","notes","tStart","tEnd"].forEach(id=>$(id).value=""); paintHw();
+    if(ltype!=="class"){ XG=[{lop:"",students:[]}]; $("xEv").value=""; renderX(); }
     students.forEach(s=>s.st="p"); renderStu();
     window._tqLoaded=false;
   }catch(e){ toast("Gửi lỗi mạng — bấm Copy Zalo để gửi tạm"); }
@@ -871,7 +917,70 @@ document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{
 });
 window.addEventListener("hashchange", route);
 
-renderTA(); renderPace(); renderMoods(); onCls(); route(); loadConfig(); guessDue(); paintHw();
+/* =================== BUỔI KÈM BÙ / PHÁT SINH ===================
+   Chọn lớp gốc → tick học sinh → (Thêm lớp) → nhập thông tin buổi. Không cần lớp "Kèm bù" cố định. */
+const TYPES=[["class","Buổi lớp cố định"],["makeup","Kèm bù"],["review","Ôn tập bổ sung"],["private","Kèm riêng phát sinh"],["test","Kiểm tra / sửa bài"]];
+const TYPE_LBL=Object.fromEntries(TYPES);
+let ltype=store.get("ltype","class"); if(!TYPE_LBL[ltype]) ltype="class";
+let XG=[{lop:"",students:[]}];
+function renderType(){
+  $("typeChips").innerHTML="";
+  TYPES.forEach(([k,l])=>{ const c=document.createElement("button"); c.type="button"; c.className="chip"+(ltype===k?" on":""); c.textContent=l;
+    c.onclick=()=>{ ltype=k; store.set("ltype",k); renderType(); applyType(); }; $("typeChips").appendChild(c); });
+}
+function applyType(){
+  const x=ltype!=="class";
+  $("clsWrap").style.display=x?"none":""; $("attPanel").style.display=x?"none":""; $("paceWrap").style.display=x?"none":""; $("xPanel").style.display=x?"":"none";
+  $("notesLbl").textContent = x ? "Nhận xét chung (gửi anh)" : "Ghi chú cho anh";
+  document.querySelectorAll(".panel-head .n").forEach((n,i)=>{ n.textContent=String([...document.querySelectorAll(".panel")].filter(p=>p.style.display!=="none" && p.querySelector(".panel-head .n")).indexOf(n.closest(".panel"))+1); });
+  renderX();
+}
+function renderX(){
+  if(!$("xPanel")) return;
+  const today=$("date").value; const sel=$("xEv"); const cur=sel.value;
+  sel.innerHTML='<option value="">— Chưa có lịch / buổi mới —</option>'+(ROSTER_EV||[]).filter(e=>e.date>=today.slice(0,8)+"01").sort((a,b)=>(a.date+a.start)<(b.date+b.start)?-1:1)
+    .map(e=>`<option value="${esc(e.id)}">${fmtD(e.date)} ${esc(e.start)}–${esc(e.end)} · ${esc(TYPE_LBL[e.kind]||"Buổi phát sinh")} · ${esc((e.groups||[]).map(g=>g.students.map(s=>s.name).join(", ")).join("; "))}</option>`).join("");
+  sel.value=cur;
+  const used=new Set(XG.map(g=>g.lop).filter(Boolean)); const box=$("xGroups"); box.innerHTML="";
+  XG.forEach((g,gi)=>{
+    const d=document.createElement("div"); d.className="xg";
+    const opts=CONFIG.CLASSES.filter(c=>c===g.lop||!used.has(c));
+    d.innerHTML=`<div class="xg-h"><select class="input"><option value="">${gi?"— Chọn lớp khác —":"— Chọn lớp gốc —"}</option>${opts.map(c=>`<option ${c===g.lop?"selected":""}>${esc(c)}</option>`).join("")}</select>${gi?'<button type="button" class="link-del" title="Bỏ lớp này">×</button>':""}</div><div class="xs-list"></div>`;
+    d.querySelector("select").onchange=e=>{ g.lop=e.target.value; g.cid=ROSTER_CID[g.lop]||""; g.students=[]; renderX(); };
+    const del=d.querySelector(".link-del"); if(del) del.onclick=()=>{ XG.splice(gi,1); renderX(); };
+    const list=d.querySelector(".xs-list");
+    if(g.lop){ const names=ROSTER[g.lop]||[];
+      if(!names.length) list.innerHTML='<div class="sub" style="padding:6px 0">Chưa có danh sách học sinh lớp này (nhập mã trợ giảng để tải).</div>';
+      const ids=ROSTER_IDS[g.lop]||[];
+      names.forEach((n,nIdx)=>{ const sid=ids[nIdx]||""; const same=s=>sid?s.sid===sid:(s.name===n&&!s.sid);
+        const st=g.students.find(same);
+        const abs=(ltype==="makeup" && ((sid && ROSTER_ABSID[g.lop] && ROSTER_ABSID[g.lop][sid]) || (ROSTER_ABS[g.lop] && ROSTER_ABS[g.lop][n])))||[];
+        const dupN=names.filter(x=>x===n).length>1 ? ` (${names.slice(0,nIdx+1).filter(x=>x===n).length})` : "";
+        const r=document.createElement("div"); r.className="xs";
+        r.innerHTML=`<label><input type="checkbox" ${st?"checked":""}> ${esc(n)}${dupN}</label>`+
+          (st&&abs.length?`<div class="xabs">${abs.map(a=>`<label><input type="checkbox" data-a="${a}" ${(st.abs||[]).includes(a)?"checked":""}> bù buổi nghỉ ${fmtD(a)}</label>`).join("")}</div>`:"")+
+          (st?`<input class="input" placeholder="Nhận xét riêng (không bắt buộc)" value="${esc(st.note||"")}">`:"");
+        r.querySelector("label input").onchange=e=>{
+          if(e.target.checked){ if(XG.some(o=>o.students.some(s=>sid?s.sid===sid:(s.name===n && o.lop===g.lop)))){ toast("Học sinh này đã được chọn ở nhóm khác"); renderX(); return; } g.students.push({name:n, sid, abs:[], note:""}); }
+          else g.students=g.students.filter(s=>!same(s));
+          renderX(); };
+        r.querySelectorAll("[data-a]").forEach(cb=>cb.onchange=()=>{ st.abs=st.abs||[]; if(cb.checked){ if(!st.abs.includes(cb.dataset.a)) st.abs.push(cb.dataset.a); } else st.abs=st.abs.filter(x=>x!==cb.dataset.a); });
+        const ni=r.querySelector("input.input"); if(ni) ni.oninput=()=>{ st.note=ni.value; };
+        list.appendChild(r); });
+    }
+    box.appendChild(d);
+  });
+  const n=XG.reduce((a,g)=>a+g.students.length,0); $("xCount").textContent=n?n+" học sinh":"";
+}
+$("xAddCls").onclick=()=>{ if(XG.some(g=>!g.lop)){ toast("Chọn lớp cho nhóm đang trống trước nha"); return; } XG.push({lop:"",students:[]}); renderX(); };
+$("xEv").onchange=()=>{ const e=(ROSTER_EV||[]).find(x=>x.id===$("xEv").value); if(!e) return;
+  $("date").value=e.date; $("tStart").value=e.start; $("tEnd").value=e.end;
+  XG=(e.groups||[]).map(g=>({lop:g.lop, cid:g.cid||ROSTER_CID[g.lop]||"", students:(g.students||[]).map(s=>({name:s.name, sid:s.sid||"", abs:s.abs||[], note:""}))})); if(!XG.length) XG=[{lop:"",students:[]}];
+  if(e.kind && TYPE_LBL[e.kind]){ ltype=e.kind; store.set("ltype",ltype); renderType(); }
+  renderX(); };
+$("date").addEventListener("change",renderX);
+
+renderTA(); renderPace(); renderMoods(); onCls(); renderType(); applyType(); route(); loadConfig(); guessDue(); paintHw();
 </script>
 </body>
 </html>
