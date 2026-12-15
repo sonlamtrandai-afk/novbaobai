@@ -1282,9 +1282,17 @@ const initials = name => { const p=name.trim().split(/\s+/); return ((p[p.length
 const CRED_KEY='solop_cred';
 function credGet(){ try{ return JSON.parse(localStorage.getItem(CRED_KEY)||'{}')||{}; }catch(e){ return {}; } }
 function credSet(o){ try{ const c=Object.assign(credGet(), o); Object.keys(c).forEach(k=>{ if(!c[k]) delete c[k]; }); localStorage.setItem(CRED_KEY, JSON.stringify(c)); }catch(e){} }
-function credAttach(st){ st.settings=st.settings||{}; const leak=st.settings.bbKey; if(leak && !credGet().bbKey) credSet({bbKey:leak}); delete st.settings.bbKey;
-  Object.defineProperty(st.settings,'bbKey',{get(){ return credGet().bbKey||''; }, set(v){ credSet({bbKey:String(v||'')}); }, enumerable:false, configurable:true});
-  return !!leak; }
+/* Trường RIÊNG TỪNG MÁY — không nằm trong config đồng bộ / sao lưu:
+   · bbUrl: URL Apps Script máy này đã xác nhận · bbKey: mật khẩu xem · bbRosterSig: chữ ký danh sách lớp máy này đã gửi lên form
+   Lần đầu chạy bản này: chuyển giá trị đang có trong config CỦA MÁY NÀY sang vùng riêng (cờ mig). Sau đó giá trị lọt vào config
+   (từ máy khác chưa cập nhật / bản sao lưu cũ) bị BỎ QUA — không tự đổi URL theo máy khác hay theo thời gian sửa. */
+const DEV_FIELDS=['bbKey','bbUrl','bbRosterSig'];
+function credAttach(st){ st.settings=st.settings||{}; let leak=false; const cur=credGet(); const first=!cur.mig;
+  DEV_FIELDS.forEach(f=>{ const d=Object.getOwnPropertyDescriptor(st.settings,f);
+    if(d && ('value' in d)){ const v=d.value; if(v && !cur[f] && (first || f==='bbKey')) credSet({[f]:String(v)}); delete st.settings[f]; leak=true; }
+    if(!d || ('value' in d)) Object.defineProperty(st.settings,f,{get(){ return credGet()[f]||''; }, set(x){ credSet({[f]:String(x||'')}); }, enumerable:false, configurable:true}); });
+  if(first) credSet({mig:1});
+  return leak; }
 async function loadConfig(){
   const raw = await sGet('config'); let leak=false;
   if(raw){ try{ const d=JSON.parse(raw); state.classes=d.classes||[]; state.students=d.students||[]; state.tas=d.tas||[]; state.settings=Object.assign({centerName:''},d.settings||{}); }catch(e){} }
@@ -4436,8 +4444,7 @@ async function importApply_(d, mode){
     // nhập bổ sung: thêm lớp / học sinh / trợ giảng chưa có (theo ID), không đụng dữ liệu đang có
     mergeConfig(d.config);
   }
-  if(keepCred.bbUrl&&!state.settings.bbUrl) state.settings.bbUrl=keepCred.bbUrl;
-  if(!Object.getOwnPropertyDescriptor(state.settings,'bbKey')||Object.getOwnPropertyDescriptor(state.settings,'bbKey').enumerable) credAttach(state);
+  credAttach(state);   // URL / mật khẩu của máy này giữ nguyên, không lấy theo bản sao lưu
   await saveConfig();
   if(mode==='merge'){ await mergeRestore(d); return; }
   for(const [k,v] of Object.entries(d.extra||{})) if(k!=='meta' && !k.startsWith('__')) await sSet(k, v);
@@ -4445,7 +4452,7 @@ async function importApply_(d, mode){
   for(const [k,v] of Object.entries(d.cal||{})) if(k.startsWith('cal:')) await sSet(k, JSON.stringify(v));
   FIN.ready=false; CAL.ready=false;
   // bản sao lưu cũ hơn → chạy lại nâng cấp dữ liệu
-  await sSet('meta', JSON.stringify({schema:+d.schema||0, restoredAt:Date.now()}));
+  { let ws=''; try{ ws=(JSON.parse(localStorage.getItem(PFX+'meta')||'{}')||{}).ws||''; }catch(e){} await sSet('meta', JSON.stringify(Object.assign({schema:+d.schema||0, restoredAt:Date.now()}, ws?{ws}:{}))); }
   state.attMonths={}; state.billMonths={}; state.sessions={}; state.progress={};
   for(const [m,v] of Object.entries(d.att||{})){ state.attMonths[m]=v; await saveAtt(m); }
   for(const [m,v] of Object.entries(d.bill||{})){ state.billMonths[m]=v; await saveBill(m); }
@@ -10072,13 +10079,21 @@ function syIdOf(x){ return (x&&typeof x==='object'&&!Array.isArray(x)) ? (x.id!=
    Xung đột NGHIỆP VỤ (học phí, điểm danh, lịch dạy, giao dịch…) vẫn hỏi anh như cũ. */
 function syTech(path){
   const k=SY.curKey||'', f=path[path.length-1];
+  if(k==='meta' && f==='ws') return (a,r)=> r!==undefined ? r : a;
   if(k==='meta') return (a,r)=> (typeof a==='number'&&typeof r==='number') ? Math.max(a,r) : (a!==undefined?a:r);
   if(k==='config' && path.length===2 && path[0]==='settings' && f==='bbRosterSig') return ()=>{ SY.rosterRecalc=true; return ''; };
   return null;
 }
 function syRemoteTooNew(v){ try{ const m=typeof v==='string'?JSON.parse(v):v; return !!m && +m.schema>SCHEMA; }catch(e){ return false; } }
+const SY_WRONGSRC='Apps Script này đang chứa dữ liệu của MỘT SỔ LỚP KHÁC với nguồn máy này đã đồng bộ — kiểm tra lại URL trong ☁️ Đồng bộ (máy này tạm không gửi / nhận)';
+function syWsOf(v){ try{ const m=typeof v==='string'?JSON.parse(v):v; return m&&m.ws?String(m.ws):''; }catch(e){ return ''; } }
+function sySetLocalWs(ws){ let m={}; try{ m=JSON.parse(localStorage.getItem(PFX+'meta')||'{}')||{}; }catch(e){}
+  if(m.ws===ws) return; m.ws=ws; syWriteLocal('meta', JSON.stringify(m)); const c=syCfg(); c.ts.meta=Date.now(); SY.dirty.add('meta'); }
 const SY_TOONEW='Dữ liệu trên máy chủ thuộc Sổ Lớp bản MỚI HƠN bản đang mở trên máy này — mở file Sổ Lớp mới nhất rồi đồng bộ lại (máy này tạm không gửi / nhận để không làm hỏng dữ liệu)';
+function syDevStrip(o){ if(!o||typeof o!=='object'||Array.isArray(o)) return o; const x=Object.assign({},o); DEV_FIELDS.forEach(f=>delete x[f]); return x; }
 function syMerge(b,a,r,path,conf,pref){
+  if(SY.curKey==='config' && path.length===1 && path[0]==='settings'){ b=syDevStrip(b); a=syDevStrip(a); r=syDevStrip(r); }
+  if(SY.curKey==='config' && path.length===0){ const st=o=>(o&&typeof o==='object'&&!Array.isArray(o)&&o.settings)?Object.assign({},o,{settings:syDevStrip(o.settings)}):o; b=st(b); a=st(a); r=st(r); }
   if(syJ(a)===syJ(r)) return a; if(syJ(b)===syJ(a)) return r; if(syJ(b)===syJ(r)) return a;
   if(a==null||r==null){ const t=syT(a==null?r:a); if(t!=='val'){ const E=()=>t==='arr'?[]:{}; return syMerge(b==null?E():b, a==null?E():a, r==null?E():r, path, conf, pref); } }
   if(syT(a)==='obj' && syT(r)==='obj'){ const B=syT(b)==='obj'?b:{}; const out={};
@@ -10184,6 +10199,16 @@ function syResolve(k, pick){
   syWriteLocal(k, v); c.bs[k]=cf.s; syBaseSet(k, cf.rv); delete c.conf[k];
   if(v!==cf.rv) SY.dirty.add(k); sySave(); syIntegrity(); syPaint(); clearTimeout(SY.t); SY.t=setTimeout(syPush,300); return true;
 }
+/* xung đột đang chờ mà nay chỉ còn trường kỹ thuật / trường riêng của máy (vd settings.bbUrl từ bản cũ) → tự hợp nhất, không bắt anh chọn */
+function syConfRecheck(){
+  const c=syCfg(); let fixed=[];
+  Object.keys(c.conf||{}).forEach(k=>{ const cf=c.conf[k]; const cur=localStorage.getItem(PFX+k); const cc=[]; let m;
+    SY.curKey=k; try{ m=syMerge(syParse(syBaseGet(k)), syParse(cur), syParse(cf.rv), [], cc, 'a'); }catch(e){ cc.push(e); } finally{ SY.curKey=''; }
+    if(cc.length) return;
+    const out=syEmpty(m)?null:syStr(m); syWriteLocal(k, out); c.bs[k]=cf.s; syBaseSet(k, cf.rv); delete c.conf[k]; if(out!==cf.rv) SY.dirty.add(k); fixed.push(k); });
+  if(fixed.length){ sySave(); }
+  return fixed;
+}
 function syKeyLabel(k){
   const m=k.match(/^(\w+):(.*)$/); const mo=s=>{ const x=String(s).match(/(\d{4})-(\d{2})/); return x?`tháng ${+x[2]}/${x[1]}`:s; };
   if(k==='config') return 'Lớp, học sinh, trợ giảng, cài đặt'; if(k==='todo') return 'To-do List';
@@ -10194,6 +10219,7 @@ function syKeyLabel(k){
 async function syPush(_n){
   if(!syOn() || SY.busy || SY_HOLD) return;
   if(SY.tooNew){ SY.status='err'; SY.err=SY_TOONEW; syPaint(); return; }
+  if(SY.wrongSrc){ SY.status='err'; SY.err=SY_WRONGSRC; syPaint(); return; }
   const c=syCfg(); const keys=[...SY.dirty].filter(k=>!syHeld(k));
   if(!keys.length){ syPaint(); return; }
   const ep=SY.ep;
@@ -10234,6 +10260,7 @@ async function syPull(full){
     if(!j.ok) throw new Error(j.error||'Lỗi');
     if(j.items && j.items.meta && syRemoteTooNew(j.items.meta.v)){ SY.tooNew=true; throw new Error(SY_TOONEW); }
     SY.tooNew=false;
+    { const rws=j.items&&j.items.meta?syWsOf(j.items.meta.v):''; if(rws && c.ws && rws!==c.ws){ SY.wrongSrc=true; throw new Error(SY_WRONGSRC); } SY.wrongSrc=false; if(rws && !c.ws) c.ws=rws; }
     for(const [k,it] of Object.entries(j.items||{})){
       if(!syLocal(k)) continue; const s=it.s||it.t;
       if(c.bs[k]!=null && c.bs[k]>=s && !c.conf[k]) continue;                // bản này đã có
@@ -10272,6 +10299,10 @@ async function syEnable(url,key){
   let j; try{ j=await syPost({action:'pull', since:0}); }catch(e){ Object.assign(c,{url:prev.url,key:prev.key,on:prev.on}); SY.protoOk=prev.protoOk; sySave(); return {ok:false,error:/bản cũ/.test(String(e&&e.message))?e.message:'Không kết nối được — kiểm tra URL'}; }
   if(!j.ok){ Object.assign(c,{url:prev.url,key:prev.key,on:prev.on}); SY.protoOk=prev.protoOk; sySave(); return {ok:false,error:j.error||'Lỗi'}; }
   if(j.items && j.items.meta && syRemoteTooNew(j.items.meta.v)){ Object.assign(c,{url:prev.url,key:prev.key,on:prev.on}); SY.protoOk=prev.protoOk; sySave(); return {ok:false, error:SY_TOONEW}; }
+  const rws=j.items&&j.items.meta?syWsOf(j.items.meta.v):'';
+  if(rws && c.ws && rws!==c.ws && !confirm('Apps Script này đang chứa dữ liệu của MỘT SỔ LỚP KHÁC với nguồn máy này đã đồng bộ trước đây.\nVẫn kết nối và HỢP NHẤT dữ liệu 2 nguồn? (Huỷ = giữ kết nối cũ)')){
+    Object.assign(c,{url:prev.url,key:prev.key,on:prev.on}); SY.protoOk=prev.protoOk; sySave(); return {ok:false, error:'Sai nguồn dữ liệu — đã giữ kết nối cũ'}; }
+  SY.wrongSrc=false;
   if(!same){ for(const k of Object.keys(c.bs||{})) syBaseSet(k,null); c.bs={}; c.conf={}; c.iss={}; }
   c.on=true; SY.busy=true; SY.lost=null; const ep=SY.ep;
   const remote=j.items||{}; let got=0;
@@ -10291,11 +10322,12 @@ async function syEnable(url,key){
     mine.forEach(k=>{ c.ts[k]=c.ts[k]||Date.now(); SY.dirty.add(k); });
     c.last=j.now||Date.now();
   } finally { SY.busy=false; }
+  c.ws = rws || c.ws || ('w'+uid()); sySetLocalWs(c.ws);   // mã nhận diện nguồn dữ liệu (lưu cùng dữ liệu trên máy chủ)
   syIntegrity(SY.lost); SY.lost=null; sySave(); syPaint();
   const toSend=[...SY.dirty].filter(k=>!syHeld(k)).length;
   if(ep===SY.ep) await syPush();
   const nc=Object.keys(c.conf).length+Object.keys(c.iss||{}).length;
-  return {ok:true, got, sent:toSend, conflicts:nc};
+  return {ok:true, got, sent:toSend, conflicts:nc, warn: SY.status==='err' ? (SY.err||'Chưa gửi được dữ liệu lên máy chủ') : ''};
 }
 function syPaint(st){
   if(st) SY.status=st;
@@ -10352,7 +10384,7 @@ function openSync(){
     const b=ov.querySelector('#syGo'); b.disabled=true; b.textContent='Đang đồng bộ…';
     const r=await syEnable(url,key);
     if(!r.ok){ b.disabled=false; b.textContent='Bật đồng bộ'; toast('⚠️ '+r.error); return; }
-    close(); toast(`Đã bật đồng bộ · nhận ${r.got} mục · gửi ${r.sent} mục`+(r.conflicts?` · ⚠ ${r.conflicts} xung đột cần anh chọn`:''));
+    close(); toast(r.warn ? `⚠️ Đã kết nối nhưng chưa đồng bộ xong: ${r.warn}` : `Đã bật đồng bộ · nhận ${r.got} mục · gửi ${r.sent} mục`+(r.conflicts?` · ⚠ ${r.conflicts} xung đột cần anh chọn`:''));
     if(!s.bbUrl){ state.settings.bbUrl=url; state.settings.bbKey=key; await saveConfig(); }
     await syReload();
   };
@@ -10361,6 +10393,7 @@ function openSync(){
   const now=ov.querySelector('#syNow'); if(now) now.onclick=async()=>{ await syPush(); const n=await syPull(false); close(); toast(n?`Đã nhận ${n} thay đổi mới`:'Đã đồng bộ — không có gì mới'); if(n) await syReload(); };
 }
 function setupSync(){
+  try{ const fx=syConfRecheck(); if(fx.includes('config')) loadConfig().then(()=>render()); else if(fx.length) syReload(); if(fx.length && syOn()) setTimeout(syPush,1500); }catch(e){ console.error(e); }
   const foot=document.querySelector('.side-foot');
   if(foot && !document.getElementById('syBtn')){
     const b=document.createElement('button'); b.id='syBtn'; b.className='sy-btn off'; b.innerHTML='<span>☁️</span><span>Đồng bộ: chưa bật</span>';
